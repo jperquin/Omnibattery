@@ -81,11 +81,14 @@ const I18N = {
     dailyOperationSource: "Source", dailyOperationCommanded: "Commanded", dailyOperationRuntimeCommand: "Commanded setpoint, not measured", dailyOperationRuntimeMeasured: "Measured",
     dailyOperationDSTSkipped: "DST interval skipped", dailyOperationDSTRepeated: "Repeated local hour",
     dailyOperationProvider: "Provider forecast", dailyOperationConsumptionProfile: "Consumption profile", dailyOperationLegacyDaily: "Daily estimate", dailyOperationDynamicSchedule: "Dynamic schedule", dailyOperationTimeSlot: "Time slot", dailyOperationProfileProjection: "Profile projection", dailyOperationUnavailable: "Unavailable",
-    dailyOperationRefillBooked: "Refill preview: replacement charging is booked",
-    dailyOperationRefillWaiting: "Refill preview: waiting for confirmed prices",
-    dailyOperationRefillHold: "Refill preview: no profitable replacement charge",
-    dailyOperationRefillTarget: "Refill preview: restoring stored-energy target",
-    dailyOperationRefillUnavailable: "Refill preview: stored-energy target unavailable",
+    dailyOperationRefillBooked: "Confirmed refill: replacement charging is booked",
+    dailyOperationRefillWaiting: "Confirmed refill: waiting for confirmed prices",
+    dailyOperationRefillHold: "Confirmed refill: no profitable replacement charge",
+    dailyOperationRefillTarget: "Confirmed refill: restoring stored-energy target",
+    dailyOperationRefillUnavailable: "Confirmed refill: stored-energy target unavailable",
+    dailyOperationRefillIncompatible: "Confirmed refill: configuration unsupported",
+    dailyOperationRefillUnscheduled: "Confirmed refill: replacement did not enter the charging schedule",
+    dailyOperationRefillFailed: "Confirmed refill: planning failed",
     dailyOperationRealtimeNoFuture: "Real-time price has no future calendar", dailyOperationUnknown: "Unknown",
     forecastToday: "Solar forecast · 00:05", solarRemaining: "Solar remaining", expectedConsumption: "Expected consumption",
     grid: "Grid", solar: "Solar", home: "Home", battery: "Battery",
@@ -553,6 +556,9 @@ const I18N = {
     dailyOperationRefillHold: "Aanvulproef: geen rendabel vervangend laadvenster",
     dailyOperationRefillTarget: "Aanvulproef: vult aan tot het opgeslagen energiedoel",
     dailyOperationRefillUnavailable: "Aanvulproef: opgeslagen energiedoel ontbreekt",
+    dailyOperationRefillIncompatible: "Aanvulproef: configuratie wordt niet ondersteund",
+    dailyOperationRefillUnscheduled: "Aanvulproef: vervangend laden staat niet in de laadkalender",
+    dailyOperationRefillFailed: "Aanvulproef: planning mislukt",
     dailyOperationRealtimeNoFuture: "Realtimeprijs heeft geen toekomstige kalender", dailyOperationUnknown: "Onbekend",
     forecastToday: "Zonneverwachting · 00:05", solarRemaining: "Resterende zonne-energie", expectedConsumption: "Verwacht verbruik",
     grid: "Net", solar: "Zon", home: "Huis", battery: "Batterij",
@@ -4354,6 +4360,12 @@ class MarstekVenusPanel extends HTMLElement {
       const reason = refill.reason;
       if (reason === "refill_target_unavailable") {
         notices.push(this._t("dailyOperationRefillUnavailable"));
+      } else if (reason === "unsupported_refill_configuration") {
+        notices.push(this._t("dailyOperationRefillIncompatible"));
+      } else if (reason === "replacement_not_scheduled") {
+        notices.push(this._t("dailyOperationRefillUnscheduled"));
+      } else if (reason === "refill_evaluation_failed") {
+        notices.push(this._t("dailyOperationRefillFailed"));
       } else if (reason === "confirmed_refill") {
         notices.push(this._t("dailyOperationRefillBooked"));
       } else if (reason === "awaiting_prices" || refill.price_coverage_complete === false) {

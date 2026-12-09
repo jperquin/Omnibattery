@@ -11,7 +11,7 @@ but the runtime *state* stays on the controller by reference
 ``binary_sensor.py`` read it and the PD section of the control loop consumes the
 discharge block. The manager reaches all controller state and collaborators via
 ``self._controller``; price math goes straight to the pure ``calculations``
-helpers. No persistence (no Store).
+helpers. The opt-in refill adapter owns its persisted energy target.
 """
 from __future__ import annotations
 
@@ -117,6 +117,7 @@ from .chronological import (
     simulate_allocations,
 )
 from .optimizer import optimize_charge, optimizer_fallback_reason
+from .refill_control import CONF_CONFIRMED_REFILL, ConfirmedRefillControl
 from .plan_inputs import (  # noqa: F401  (_apply_excluded_demand_claim: re-exported)
     _apply_excluded_demand_claim,
     fleet_plan_state,
@@ -337,6 +338,12 @@ class PricingManager:
     def __init__(self, hass: "HomeAssistant", controller: Any) -> None:
         self._hass = hass
         self._controller = controller
+        entry = getattr(controller, "config_entry", None)
+        self.confirmed_refill = (
+            ConfirmedRefillControl(hass, entry)
+            if getattr(entry, "data", {}).get(CONF_CONFIRMED_REFILL) is True
+            else None
+        )
         self._last_dp_notification_key: tuple | None = None
         # The slot-start notice took the plan's card (#955).
         self._slot_start_shown = False
@@ -637,7 +644,7 @@ class PricingManager:
         except StopIteration as stop:
             return stop.value
 
-    async def _async_run_plan_steps(self, steps, evaluate):
+    async def _async_run_plan_steps(self, steps, evaluate, *, async_evaluate=None):
         """Drive ``_chronological_plan_steps`` with ``evaluate`` in an executor:
         the optimizer takes up to a second on a PC (design §6)."""
         if not hasattr(steps, "send"):
@@ -646,7 +653,9 @@ class PricingManager:
             request = next(steps)
             run = getattr(self._hass, "async_add_executor_job", None)
             try:
-                if callable(run):
+                if async_evaluate is not None:
+                    evaluation = await async_evaluate(request)
+                elif callable(run):
                     evaluation = await run(evaluate, request)
                 else:  # test stand-ins without an executor
                     evaluation = evaluate(request)
@@ -4164,9 +4173,28 @@ class PricingManager:
     async def _async_build_dp_plan(self, **kwargs) -> ChronologicalPlan | None:
         """Dynamic Pricing's control plan, evaluated in an executor by
         ``evaluate_dynamic_pricing_plan`` (the optimizer)."""
+        refill = self.confirmed_refill
+
+        async def evaluate_refill(request):
+            batteries = self._planning_coordinators()
+            if len(batteries) != 1 or len(self._controller.coordinators) != 1:
+                return refill.hold("unsupported_refill_configuration")
+            battery = batteries[0]
+            soc = battery.data.get("battery_soc")
+            if (
+                not getattr(battery, "is_available", True)
+                or not isinstance(soc, (int, float))
+                or not 0 <= soc <= 100
+                or not request.discharge_kw
+                or request.effective_power_kw <= 0
+            ):
+                return refill.hold("refill_target_unavailable")
+            return await refill.async_evaluate(request, str(battery.host or ""))
+
         return await self._async_run_plan_steps(
             self._build_chronological_plan(steps_only=True, **kwargs),
             self.evaluate_dynamic_pricing_plan,
+            async_evaluate=evaluate_refill if refill is not None else None,
         )
 
     def _optimizer_export_prices(
@@ -4848,7 +4876,7 @@ class PricingManager:
             fleet_kw = self._fleet_charge_power_kw(
                 eligible, fleet_room, min(sum(fleet_room), fleet_energy)
             )
-            if fleet_kw is not None:
+            if fleet_kw is not None and self.confirmed_refill is None:
                 power_kw = min(power_kw, fleet_kw)
             margin = max(
                 0.0,
@@ -5571,6 +5599,10 @@ class PricingManager:
 
         # Marked before the branches below: whichever path this evaluation takes,
         # the absorption plan was derived from the inputs it is about to replace.
+        refill = self.confirmed_refill
+        if refill is not None:
+            refill.invalidate("awaiting_prices")
+
         self._clear_plan_orders()
         self._mark_surplus_hold_stale(f"dp_evaluation_{horizon.value}")
 
@@ -5742,6 +5774,11 @@ class PricingManager:
                 "whole day" if day_average is not None else f"{len(slots)} remaining slots",
             )
         if not slots:
+            if refill is not None:
+                self._controller._dynamic_pricing_schedule = None
+                self._controller._dp_eval_retry_count += 1
+                self._controller._dp_eval_retry_at = now
+                return
             # Price data is not required to calculate the projected solar and
             # depletion diagnostics.  Preserve those diagnostics even when the
             # evaluation has no executable calendar to build.
@@ -5847,8 +5884,18 @@ class PricingManager:
             slot_ceilings=slot_ceilings,
             planning_end=planning_end,
         )
+        refill_plan = chronological_plan if refill is not None else None
+        if refill is not None:
+            # A missing forecast or an unsupported setup must not arm the
+            # scalar fallback charge calendar.
+            decision_data["planner"] = "optimizer"
+            decision_data["should_charge"] = bool(
+                refill_plan is not None and refill_plan.allocations
+            )
+            deficit_charging_needed = decision_data["should_charge"]
+            floor_enabled = False
         self._publish_plan_holds(chronological_plan, decision_data)
-        if planning_end:
+        if planning_end and refill is None:
             full_plan = chronological_plan
             chronological_plan = self._plan_within(full_plan, slots)
             self._record_deferred_grid_charge(
@@ -5861,7 +5908,7 @@ class PricingManager:
                 and full_plan.allocations
                 and not chronological_plan.allocations
             )
-        if not decision_data.get("should_charge", False) and not (
+        if refill is None and not decision_data.get("should_charge", False) and not (
             deficit_charging_needed or floor_enabled
         ):
             # Nothing needed: keep the informational calendar below, with
@@ -5930,7 +5977,7 @@ class PricingManager:
             )
         if chronological_plan is not None:
             deficit_selected = [allocation.slot for allocation in chronological_plan.allocations]
-        elif deficit_charging_needed or not opportunity_selected:
+        elif refill is None and (deficit_charging_needed or not opportunity_selected):
             deficit_selected = calculations.select_cheapest_hours(
                 slots, deficit_hours_needed, ceiling, now=eval_now,
                 slot_ceilings=slot_ceilings,
@@ -6028,6 +6075,8 @@ class PricingManager:
 
         selected, slot_purposes = _combine_selected()
 
+        if refill is not None and not selected:
+            refill.publish(refill_plan, ())
         if not selected:
             self._build_curtailment_plan(slots, [], now=now)
             self._controller._dynamic_pricing_schedule = None
@@ -6298,6 +6347,8 @@ class PricingManager:
             ),
         )
         self._controller._dynamic_pricing_schedule = schedule
+        if refill is not None:
+            refill.publish(refill_plan, schedule.selected_slots)
         if chronological_plan is not None or decision_data.get("planner") != "optimizer":
             # An optimizer plan that charges nothing builds its calendar with no
             # plan; its projection is already stored and must survive.

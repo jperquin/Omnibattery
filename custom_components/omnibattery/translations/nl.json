@@ -475,6 +475,7 @@
         "title": "Configuratie dynamische prijslading",
         "description": "Kies je prijsleveranciers. Het volgende scherm vraagt alleen wat zij nodig hebben.",
         "data": {
+          "experimental_confirmed_refill": "Bevestigd vervangend laden (experimenteel, één accu, zonder zonprognose)",
           "price_integration_type": "Prijsintegratie",
           "export_price_integration_type": "Integratie voor de exportprijs (optioneel)",
           "solar_forecast_sensor": "Zonnevoorspellingssensor (kWh)"
@@ -1432,6 +1433,7 @@
         "title": "Configuratie dynamische prijslading",
         "description": "Kies je prijsleveranciers. Het volgende scherm vraagt alleen wat zij nodig hebben.",
         "data": {
+          "experimental_confirmed_refill": "Bevestigd vervangend laden (experimenteel, één accu, zonder zonprognose)",
           "price_integration_type": "Prijsintegratie",
           "export_price_integration_type": "Integratie voor de exportprijs (optioneel)",
           "solar_forecast_sensor": "Zonnevoorspellingssensor (kWh)"

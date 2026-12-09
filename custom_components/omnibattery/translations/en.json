@@ -471,6 +471,7 @@
         "title": "Predictive Charging — Dynamic Pricing",
         "description": "Choose your price providers. The next screen asks only for what they need.",
         "data": {
+          "experimental_confirmed_refill": "Confirmed replacement charging (experimental, one battery, no solar forecast)",
           "price_integration_type": "Price integration",
           "export_price_integration_type": "Export price integration (optional)",
           "solar_forecast_sensor": "Solar forecast sensor (kWh)"
@@ -1424,6 +1425,7 @@
         "title": "Predictive Charging — Dynamic Pricing",
         "description": "Choose your price providers. The next screen asks only for what they need.",
         "data": {
+          "experimental_confirmed_refill": "Confirmed replacement charging (experimental, one battery, no solar forecast)",
           "price_integration_type": "Price integration",
           "export_price_integration_type": "Export price integration (optional)",
           "solar_forecast_sensor": "Solar forecast sensor (kWh)"

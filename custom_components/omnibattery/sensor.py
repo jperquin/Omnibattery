@@ -2464,6 +2464,10 @@ class DailyOperationTimelineSensor(SensorEntity):
         ):
             return self._attributes_cache
         attributes = _daily_operation_timeline_attributes(self._controller)
+        pricing = getattr(self._controller, "_pricing_mgr", None)
+        refill = getattr(pricing, "confirmed_refill", None)
+        if refill is not None and attributes.get("mode") == "dynamic_pricing":
+            attributes["confirmed_refill"] = refill.diagnostics
         # Building the snapshot can advance the clock and bump the revision;
         # cache under the post-build value or the next read rebuilds again.
         revision = _timeline_read(manager, "revision", _TIMELINE_MISSING)

@@ -4,8 +4,8 @@ This fork has a side-effect-free experimental evaluator for grid-only
 self-consumption. It uses the existing Dynamic Pricing optimizer to
 produce a single plan containing holds, household discharge and booked
 grid charges. The experiment is entered explicitly through
-`evaluate_confirmed_refill()`. Home Assistant continues to use the standard
-planner.
+`evaluate_confirmed_refill()`. Home Assistant uses the standard planner by
+default. The experimental setting uses the same evaluator for Dynamic Pricing.
 
 Feed it a timestamped consumption forecast, confirmed contiguous price
 intervals, the battery limits and efficiency, a stored-energy target above
@@ -48,10 +48,26 @@ from Home Assistant's disk storage, receives a lower SOC, and independently
 shows the outstanding booked charge. The missing-target test checks that
 the preview cannot replace an absent target with a lower measured SOC.
 
-The production controller does not yet create this preview. Before a
-physical trial it needs an opt-in execution path and must reconcile the
-stored target with metered battery flows while honoring existing availability,
-power, manual ownership and other safety limits. The preview excludes
-solar, export and weekly full-charge scheduling. The repair step can discard
-a slot with some profitable partial delivery, so it is conservative and
-does not claim to find the best feasible plan.
+## Dynamic Pricing execution trial
+
+In the integration's Dynamic Pricing setup, enable **Confirmed replacement
+charging**. Use one automatically controlled battery. The target starts at
+the first valid measured usable SOC and is saved before the first discharge
+permission. Reloading or restarting Home Assistant preserves the target.
+Every new plan uses the latest measured SOC to calculate the remaining
+energy gap. SOC resolution and the control loop's sampling interval limit
+the precision of the discharge budget.
+
+A matched delivery can run only after the replacement allocations enter
+the native charging schedule. Daily Operation uses that accepted plan and
+shows the reason when no replacement is booked. The schedule can include
+tomorrow's slots when the existing planning horizon extends far enough.
+The experiment supports grid-only self-consumption. Solar, export,
+guaranteed-floor and weekly full-charge plans are outside this trial.
+Existing manual ownership and protection overrides still apply.
+
+The automated test exercises the actual Dynamic Pricing calendar assembly
+with a scripted load-and-price request, including an after-midnight
+reservation and a second Home Assistant Core reading the stored target.
+A hardware trial still needs to verify the driver's commands and the
+battery telemetry during both planned slots.

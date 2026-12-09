@@ -2152,6 +2152,18 @@ class ChargeDischargeController:
                 "stale": False,
                 "sources": {"operation_plan": "manual_mode"},
             }
+        pricing = getattr(self, "_pricing_mgr", None)
+        refill = getattr(pricing, "confirmed_refill", None)
+        if mode == "dynamic_pricing" and refill is not None:
+            from .tracking.confirmed_refill_preview import build_refill_projection
+
+            if refill.projection is not None:
+                return build_refill_projection(*refill.projection, source="confirmed_refill")
+            return {
+                "intervals": [], "mode": mode, "stale": True,
+                "stale_reason": refill.diagnostics["reason"],
+                "sources": {"operation_plan": "confirmed_refill"},
+            }
         if mode == "realtime_price":
             return {
                 "intervals": [],
@@ -4643,6 +4655,12 @@ class ChargeDischargeController:
         )
         slot = next((s for s in planned if s.start <= now < s.end), None)
         held = slot is not None and released is None
+        pricing = getattr(self, "_pricing_mgr", None)
+        refill = getattr(pricing, "confirmed_refill", None)
+        if refill is not None and manager is not None and manager.dynamic_pricing_active():
+            held = released is None and not refill.permits_discharge(
+                now, pricing._fleet_stored_kwh()
+            )
         slot_owned = getattr(self, "_is_manual_slot_owned", None)
         blocked = []
         for coordinator in self.coordinators:

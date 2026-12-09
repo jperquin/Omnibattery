@@ -166,3 +166,96 @@ async def test_missing_target_does_not_create_a_new_commitment(tmp_path, isolate
         assert attrs["confirmed_refill"]["reason"] == "refill_target_unavailable"
         assert not any(attrs["operations"]["planned_action_mask"])
         assert attrs["extended_projection"] == []
+
+
+@pytest.mark.asyncio
+async def test_dynamic_pricing_adapter_requires_accepted_booking_and_restores_target(
+    tmp_path, isolated_core,
+):
+    from custom_components.omnibattery.pricing import CurtailmentPlan
+    from custom_components.omnibattery.pricing.engine import DynamicPricingEvaluationHorizon, PricingManager
+    from tests.test_pricing_engine import _controller
+    from custom_components.omnibattery.pricing.refill_control import CONF_CONFIRMED_REFILL
+
+    entry = SimpleNamespace(entry_id="phase3_test", data={CONF_CONFIRMED_REFILL: True})
+    battery = SimpleNamespace(host="test-marstek", data={"battery_soc": 32})
+    async def no_op(*args, **kwargs):
+        return None
+
+    async def balance():
+        return {
+            "should_charge": False, "avg_soc": 32, "avg_consumption_kwh": 0.35,
+            "energy_deficit_kwh": 0,
+        }
+
+    controller = _controller(
+        config_entry=entry, coordinators=[battery],
+        _should_activate_grid_charging=balance, _dp_eval_retry_count=0,
+    )
+    request = replace(_scenario(), import_value_margin=0.01)
+
+    def manager_for(hass, current_request):
+        manager = PricingManager(hass, controller)
+        manager._planning_coordinators = lambda: [battery]
+        manager._now = lambda: current_request.now
+        manager.energy_horizon_end = lambda now: now.replace(
+            hour=0, minute=0, second=0, microsecond=0,
+        ) + timedelta(days=1)
+        manager._parse_price_data = lambda horizon_end=None, **kw: [
+            slot for slot in current_request.price_slots
+            if horizon_end is None or slot.start < horizon_end
+        ]
+        manager._extended_planning_end = lambda _now: current_request.horizon_end
+        manager._evaluate_remaining_grid_charging = lambda **kw: balance()
+        manager._maybe_refresh_service_prices = no_op
+        manager._send_dynamic_pricing_notification = no_op
+        manager._build_curtailment_plan = lambda *a, **kw: CurtailmentPlan()
+        manager._whole_day_average_price = lambda now: 0.35
+
+        def plan_steps(**_kwargs):
+            result = yield current_request
+            return result.plan
+
+        manager._build_chronological_plan = plan_steps
+        return manager
+
+    async with _core(tmp_path, START) as (hass, _preview_controller):
+        manager = manager_for(hass, request)
+        adapter = manager.confirmed_refill
+        plan = await manager._async_build_dp_plan()
+        assert plan.planner == "optimizer"
+        assert plan.allocations
+        assert not adapter.permits_discharge(START, 3.2)
+        adapter.publish(plan, ())
+        assert adapter.diagnostics["reason"] == "replacement_not_scheduled"
+        assert not adapter.permits_discharge(START, 3.2)
+        await manager._evaluate_dynamic_pricing(horizon=DynamicPricingEvaluationHorizon.REMAINING)
+        schedule = controller._dynamic_pricing_schedule
+        assert schedule.deficit_charging_needed
+        assert schedule.selected_slots == [allocation.slot for allocation in plan.allocations]
+        assert all(slot.start.date() > START.date() for slot in schedule.selected_slots)
+        assert schedule.slot_energy_targets_kwh
+        assert adapter.permits_discharge(START, 3.2)
+        usable_after = plan.trajectory[0][1]
+        assert not adapter.permits_discharge(START, 1.2 + usable_after)
+        assert not adapter.permits_discharge(START + Q, 3.2)
+
+        manager._parse_price_data = lambda **kwargs: []
+        await manager._evaluate_dynamic_pricing(horizon=DynamicPricingEvaluationHorizon.REMAINING)
+        assert controller._dynamic_pricing_schedule is None
+        assert adapter.diagnostics["reason"] == "awaiting_prices"
+        assert not adapter.permits_discharge(START, 3.2)
+
+    midnight = START + Q
+    async with _core(tmp_path, midnight) as (hass, _preview_controller):
+        battery.data["battery_soc"] = 12 + usable_after * 10
+        after = replace(
+            request, now=midnight, fleet_soc_pct=battery.data["battery_soc"],
+            usable_initial_kwh=usable_after, headroom_kwh=9.0 - usable_after,
+        )
+        manager = manager_for(hass, after)
+        recovered = await manager._async_build_dp_plan()
+        assert recovered.allocations
+        assert not recovered.house_delivery
+        assert manager.confirmed_refill.diagnostics["target_usable_kwh"] == 2
+        assert manager.confirmed_refill.diagnostics["refill_gap_kwh"] > 0

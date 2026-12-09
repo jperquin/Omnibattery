@@ -6,7 +6,6 @@ instance; the production controller does not create it.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import timedelta
 import math
 
@@ -14,7 +13,9 @@ from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN
 from ..pricing.chronological import ChronologicalEvaluationRequest
-from ..pricing.confirmed_refill import ConfirmedRefillPlan, evaluate_confirmed_refill
+from ..pricing.confirmed_refill import (
+    ConfirmedRefillPlan, RefillTarget, evaluate_confirmed_refill, refill_fleet, refill_diagnostics,
+)
 from ..pricing.daily_timeline import BatteryProjectionInput, compose_action_mask
 from ..sensor import DailyOperationTimelineSensor
 from .daily_projection import (
@@ -28,49 +29,16 @@ _SOURCE = "confirmed_refill_preview"
 _TOL = 1e-6
 
 
-@dataclass(frozen=True)
-class RefillTarget:
-    """An inspectable energy commitment tied to one unchanged fleet."""
-
-    target_kwh: float
-    capacity_kwh: float
-    floor_kwh: float
-
-    def __post_init__(self) -> None:
-        if not (
-            all(math.isfinite(x) for x in (self.target_kwh, self.capacity_kwh, self.floor_kwh))
-            and 0 <= self.floor_kwh < self.capacity_kwh
-            and 0 <= self.target_kwh <= self.capacity_kwh - self.floor_kwh
-        ):
-            raise ValueError("Invalid stored refill target")
-
-    def as_dict(self) -> dict[str, float]:
-        return {
-            "target_kwh": self.target_kwh,
-            "capacity_kwh": self.capacity_kwh,
-            "floor_kwh": self.floor_kwh,
-        }
-
-
-def _fleet(request: ChronologicalEvaluationRequest) -> tuple[float, float]:
-    capacity = request.fleet_capacity_kwh
-    soc = request.fleet_soc_pct
-    if capacity is None or soc is None:
-        raise ValueError("The preview needs measured fleet capacity and SOC")
-    floor = capacity * soc / 100 - request.usable_initial_kwh
-    if abs(floor) <= _TOL:
-        floor = 0.0
-    return capacity, floor
-
-
-def _projection(
+def build_refill_projection(
     request: ChronologicalEvaluationRequest,
     result: ConfirmedRefillPlan,
     target: RefillTarget,
+    *,
+    source: str = _SOURCE,
 ) -> dict:
     plan = result.plan
     now = request.now
-    sources = {"operation_plan": _SOURCE}
+    sources = {"operation_plan": source}
     if not plan.trajectory:
         return {"intervals": [], "mode": "dynamic_pricing", "sources": sources,
                 "plan_evaluated_at": now, "stale": True, "stale_reason": result.reason}
@@ -95,7 +63,7 @@ def _projection(
         battery_inputs=[battery], mode="dynamic_pricing",
         decision_data={"should_charge": bool(plan.allocations)},
         predictive_charging_enabled=True, has_selected_schedule=bool(plan.allocations),
-        operation_plan_source=_SOURCE, extension_hours=extension_hours, reserve_floor=reserve,
+        operation_plan_source=source, extension_hours=extension_hours, reserve_floor=reserve,
     ))
     assert dto is not None
     trajectory = dict(plan.trajectory)
@@ -154,7 +122,7 @@ class ConfirmedRefillPreview:
     async def async_set_target(
         self, request: ChronologicalEvaluationRequest, target_kwh: float
     ) -> None:
-        capacity, floor = _fleet(request)
+        capacity, floor = refill_fleet(request)
         target = RefillTarget(target_kwh, capacity, floor)
         await self._store.async_save(target.as_dict())
         self.target = target
@@ -163,7 +131,7 @@ class ConfirmedRefillPreview:
         self, request: ChronologicalEvaluationRequest, *, margin_eur_kwh: float
     ) -> ConfirmedRefillPlan:
         target = self.target
-        capacity, floor = _fleet(request)
+        capacity, floor = refill_fleet(request)
         if target is None or not (
             math.isclose(capacity, target.capacity_kwh, abs_tol=_TOL)
             and math.isclose(floor, target.floor_kwh, abs_tol=_TOL)
@@ -177,22 +145,9 @@ class ConfirmedRefillPreview:
         result = await self._hass.async_add_executor_job(
             _evaluate, request, target, margin_eur_kwh,
         )
-        self.diagnostics = {
-            "reason": result.reason,
-            "target_usable_kwh": target.target_kwh,
-            "measured_usable_kwh": request.usable_initial_kwh,
-            "refill_gap_kwh": max(0.0, target.target_kwh - request.usable_initial_kwh),
-            "booked_charge_quarters": [
-                allocation.slot.start.isoformat() for allocation in result.plan.allocations
-            ],
-            "confirmed_until": result.confirmed_until.isoformat(),
-            "price_coverage_complete": result.confirmed_until >= request.horizon_end,
-            "replacement_quarters": sorted({
-                match.charge_start.isoformat() for match in result.matches
-            }),
-        }
+        self.diagnostics = refill_diagnostics(request, result, target)
         self.daily_operation_timeline.rebuild_future_projection(
-            _projection(request, result, target), now=request.now,
+            build_refill_projection(request, result, target), now=request.now,
         )
         self.daily_operation_timeline.update_prices(request.price_curve or request.price_slots)
         return result

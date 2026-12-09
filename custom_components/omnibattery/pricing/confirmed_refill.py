@@ -27,6 +27,59 @@ class ConfirmedRefillPlan:
     reason: str
 
 
+@dataclass(frozen=True)
+class RefillTarget:
+    """An inspectable energy commitment tied to one unchanged fleet."""
+
+    target_kwh: float
+    capacity_kwh: float
+    floor_kwh: float
+
+    def __post_init__(self) -> None:
+        if not (
+            all(math.isfinite(x) for x in (self.target_kwh, self.capacity_kwh, self.floor_kwh))
+            and 0 <= self.floor_kwh < self.capacity_kwh
+            and 0 <= self.target_kwh <= self.capacity_kwh - self.floor_kwh
+        ):
+            raise ValueError("Invalid stored refill target")
+
+    def as_dict(self) -> dict[str, float]:
+        return {
+            "target_kwh": self.target_kwh,
+            "capacity_kwh": self.capacity_kwh,
+            "floor_kwh": self.floor_kwh,
+        }
+
+
+def refill_fleet(request: ChronologicalEvaluationRequest) -> tuple[float, float]:
+    capacity = request.fleet_capacity_kwh
+    soc = request.fleet_soc_pct
+    if capacity is None or soc is None:
+        raise ValueError("The preview needs measured fleet capacity and SOC")
+    floor = capacity * soc / 100 - request.usable_initial_kwh
+    if abs(floor) <= _EPSILON:
+        floor = 0.0
+    return capacity, floor
+
+
+def refill_diagnostics(request, result, target) -> dict:
+    """JSON-safe diagnostics shared by the preview and control plan."""
+    return {
+        "reason": result.reason,
+        "target_usable_kwh": target.target_kwh,
+        "measured_usable_kwh": request.usable_initial_kwh,
+        "refill_gap_kwh": max(0.0, target.target_kwh - request.usable_initial_kwh),
+        "booked_charge_quarters": [
+            allocation.slot.start.isoformat() for allocation in result.plan.allocations
+        ],
+        "confirmed_until": result.confirmed_until.isoformat(),
+        "price_coverage_complete": result.confirmed_until >= request.horizon_end,
+        "replacement_quarters": sorted({
+            match.charge_start.isoformat() for match in result.matches
+        }),
+    }
+
+
 def _priced_prefix(request: ChronologicalEvaluationRequest):
     slots = sorted(
         (slot for slot in (request.price_curve or request.price_slots)
