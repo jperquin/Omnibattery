@@ -476,6 +476,7 @@
         "description": "Kies je prijsleveranciers. Het volgende scherm vraagt alleen wat zij nodig hebben.",
         "data": {
           "experimental_confirmed_refill": "Bevestigd vervangend laden (experimenteel, één accu, zonder zonprognose)",
+          "confirmed_refill_top_up": "Aanvullen tot de maximale SOC in de goedkoopste bevestigde kwartieren",
           "price_integration_type": "Prijsintegratie",
           "export_price_integration_type": "Integratie voor de exportprijs (optioneel)",
           "solar_forecast_sensor": "Zonnevoorspellingssensor (kWh)"
@@ -1434,6 +1435,7 @@
         "description": "Kies je prijsleveranciers. Het volgende scherm vraagt alleen wat zij nodig hebben.",
         "data": {
           "experimental_confirmed_refill": "Bevestigd vervangend laden (experimenteel, één accu, zonder zonprognose)",
+          "confirmed_refill_top_up": "Aanvullen tot de maximale SOC in de goedkoopste bevestigde kwartieren",
           "price_integration_type": "Prijsintegratie",
           "export_price_integration_type": "Integratie voor de exportprijs (optioneel)",
           "solar_forecast_sensor": "Zonnevoorspellingssensor (kWh)"

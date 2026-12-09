@@ -85,6 +85,7 @@ const I18N = {
     dailyOperationRefillWaiting: "Confirmed refill: waiting for confirmed prices",
     dailyOperationRefillHold: "Confirmed refill: no profitable replacement charge",
     dailyOperationRefillTarget: "Confirmed refill: restoring stored-energy target",
+    dailyOperationRefillTopUp: "Top-up to {soc}% booked",
     dailyOperationRefillUnavailable: "Confirmed refill: stored-energy target unavailable",
     dailyOperationRefillIncompatible: "Confirmed refill: configuration unsupported",
     dailyOperationRefillUnscheduled: "Confirmed refill: replacement did not enter the charging schedule",
@@ -555,6 +556,7 @@ const I18N = {
     dailyOperationRefillWaiting: "Aanvulproef: wacht op bevestigde prijzen",
     dailyOperationRefillHold: "Aanvulproef: geen rendabel vervangend laadvenster",
     dailyOperationRefillTarget: "Aanvulproef: vult aan tot het opgeslagen energiedoel",
+    dailyOperationRefillTopUp: "Aanvullen tot {soc}% ingepland",
     dailyOperationRefillUnavailable: "Aanvulproef: opgeslagen energiedoel ontbreekt",
     dailyOperationRefillIncompatible: "Aanvulproef: configuratie wordt niet ondersteund",
     dailyOperationRefillUnscheduled: "Aanvulproef: vervangend laden staat niet in de laadkalender",
@@ -4366,6 +4368,8 @@ class MarstekVenusPanel extends HTMLElement {
         notices.push(this._t("dailyOperationRefillUnscheduled"));
       } else if (reason === "refill_evaluation_failed") {
         notices.push(this._t("dailyOperationRefillFailed"));
+      } else if (refill.top_up_enabled && refill.refill_gap_kwh > 0 && refill.booked_charge_quarters?.length) {
+        notices.push(this._t("dailyOperationRefillTopUp", { soc: refill.target_soc_pct }));
       } else if (reason === "confirmed_refill") {
         notices.push(this._t("dailyOperationRefillBooked"));
       } else if (reason === "awaiting_prices" || refill.price_coverage_complete === false) {

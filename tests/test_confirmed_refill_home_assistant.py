@@ -259,3 +259,40 @@ async def test_dynamic_pricing_adapter_requires_accepted_booking_and_restores_ta
         assert not recovered.house_delivery
         assert manager.confirmed_refill.diagnostics["target_usable_kwh"] == 2
         assert manager.confirmed_refill.diagnostics["refill_gap_kwh"] > 0
+
+
+@pytest.mark.asyncio
+async def test_optional_top_up_uses_cheapest_confirmed_quarters(tmp_path, isolated_core):
+    from custom_components.omnibattery.pricing.refill_control import (
+        CONF_REFILL_TOP_UP,
+        ConfirmedRefillControl,
+    )
+
+    entry = SimpleNamespace(entry_id="top_up_test", data={CONF_REFILL_TOP_UP: True})
+    request = _scenario()
+    request = replace(
+        request, fleet_capacity_kwh=5.12, fleet_soc_pct=90,
+        usable_initial_kwh=5.12 * 0.78, headroom_kwh=5.12 * 0.10,
+        import_value_margin=0.10,
+        price_slots=(
+            request.price_slots[0],
+            *(PriceSlot(slot.start, slot.end, 0.29) for slot in request.price_slots[1:]),
+        ),
+    )
+    async with _core(tmp_path, START) as (hass, _preview_controller):
+        adapter = ConfirmedRefillControl(hass, entry)
+        evaluation = await adapter.async_evaluate(request, "test-marstek")
+        plan = evaluation.plan
+        assert plan.allocations
+        assert all(item.slot.price == 0.29 for item in plan.allocations)
+        assert not plan.house_delivery
+        assert plan.trajectory[-1][1] == pytest.approx(5.12 * 0.88, abs=0.02)
+        assert adapter.diagnostics["target_soc_pct"] == 100
+        assert adapter.diagnostics["refill_gap_kwh"] == pytest.approx(0.512)
+
+        ordinary = ConfirmedRefillControl(
+            hass, SimpleNamespace(entry_id=entry.entry_id, data={}),
+        )
+        result = await ordinary.async_evaluate(request, "test-marstek")
+        assert not result.plan.allocations
+        assert ordinary.diagnostics["refill_gap_kwh"] == 0

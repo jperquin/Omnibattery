@@ -14,6 +14,7 @@ from .confirmed_refill import RefillTarget, evaluate_confirmed_refill, refill_di
 
 _LOGGER = logging.getLogger(__name__)
 CONF_CONFIRMED_REFILL = "experimental_confirmed_refill"
+CONF_REFILL_TOP_UP = "confirmed_refill_top_up"
 
 
 class ConfirmedRefillControl:
@@ -21,6 +22,7 @@ class ConfirmedRefillControl:
 
     def __init__(self, hass, entry) -> None:
         self._hass = hass
+        self._top_up = entry.data.get(CONF_REFILL_TOP_UP) is True
         self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.confirmed_refill_control")
         self._lock = asyncio.Lock()
         self._target: RefillTarget | None = None
@@ -65,6 +67,11 @@ class ConfirmedRefillControl:
             except (OSError, KeyError, TypeError, ValueError):
                 _LOGGER.warning("Confirmed refill target unavailable", exc_info=True)
                 return self.hold("refill_target_unavailable")
+            if self._top_up:
+                usable_ceiling = min(
+                    request.usable_initial_kwh + request.headroom_kwh, capacity - floor
+                )
+                target = RefillTarget(usable_ceiling, capacity, floor)
             try:
                 refill = await self._hass.async_add_executor_job(_evaluate, request, target)
             except ValueError:
@@ -75,6 +82,11 @@ class ConfirmedRefillControl:
             plan = refill.plan
             plan.planner = "optimizer"
             self.diagnostics = refill_diagnostics(request, refill, target)
+            if self._top_up:
+                self.diagnostics["top_up_enabled"] = True
+                self.diagnostics["target_soc_pct"] = round(
+                    100 * (target.floor_kwh + target.target_kwh) / target.capacity_kwh, 1
+                )
             plan.confirmed_refill_projection = (request, refill, target)
             return ChronologicalEvaluationResult(
                 plan=plan,

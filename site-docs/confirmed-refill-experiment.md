@@ -71,3 +71,11 @@ with a scripted load-and-price request, including an after-midnight
 reservation and a second Home Assistant Core reading the stored target.
 A hardware trial still needs to verify the driver's commands and the
 battery telemetry during both planned slots.
+
+Enable **Top up to maximum SOC in the cheapest confirmed quarters** in
+the same Dynamic Pricing setup to request a top-up even before any battery
+energy has been delivered. This uses the battery's configured charge
+ceiling and the confirmed prices inside the control horizon. The manual
+price ceiling, when set, still applies. The additional arbitrage margin
+continues to govern discharge permissions. Turning the option off restores
+the original persisted usable-energy target.

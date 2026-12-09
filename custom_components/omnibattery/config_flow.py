@@ -152,7 +152,7 @@ from .drivers.setup import (
     live_coordinator,
     work_dict,
 )
-from .pricing.refill_control import CONF_CONFIRMED_REFILL
+from .pricing.refill_control import CONF_CONFIRMED_REFILL, CONF_REFILL_TOP_UP
 from .pricing.nordpool import is_official_nordpool_sensor
 from .pricing.calculations import (
     parse_be_electricity_prices,
@@ -1339,6 +1339,7 @@ class _DynamicPricingSteps:
                 self.config_data.update({
                     "enable_predictive_charging": True,
                     CONF_CONFIRMED_REFILL: user_input.get(CONF_CONFIRMED_REFILL, False),
+                    CONF_REFILL_TOP_UP: user_input.get(CONF_REFILL_TOP_UP, False),
                     CONF_PREDICTIVE_CHARGING_MODE: PREDICTIVE_MODE_DYNAMIC_PRICING,
                     CONF_PRICE_INTEGRATION_TYPE: integration_type,
                     CONF_EXPORT_PRICE_INTEGRATION_TYPE: export_type,
@@ -1366,6 +1367,9 @@ class _DynamicPricingSteps:
         schema: dict = {
             vol.Optional(
                 CONF_CONFIRMED_REFILL, default=existing.get(CONF_CONFIRMED_REFILL, False),
+            ): bool,
+            vol.Optional(
+                CONF_REFILL_TOP_UP, default=existing.get(CONF_REFILL_TOP_UP, False),
             ): bool,
             vol.Required(
                 CONF_PRICE_INTEGRATION_TYPE,
