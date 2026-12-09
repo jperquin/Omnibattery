@@ -81,6 +81,11 @@ const I18N = {
     dailyOperationSource: "Source", dailyOperationCommanded: "Commanded", dailyOperationRuntimeCommand: "Commanded setpoint, not measured", dailyOperationRuntimeMeasured: "Measured",
     dailyOperationDSTSkipped: "DST interval skipped", dailyOperationDSTRepeated: "Repeated local hour",
     dailyOperationProvider: "Provider forecast", dailyOperationConsumptionProfile: "Consumption profile", dailyOperationLegacyDaily: "Daily estimate", dailyOperationDynamicSchedule: "Dynamic schedule", dailyOperationTimeSlot: "Time slot", dailyOperationProfileProjection: "Profile projection", dailyOperationUnavailable: "Unavailable",
+    dailyOperationRefillBooked: "Refill preview: replacement charging is booked",
+    dailyOperationRefillWaiting: "Refill preview: waiting for confirmed prices",
+    dailyOperationRefillHold: "Refill preview: no profitable replacement charge",
+    dailyOperationRefillTarget: "Refill preview: restoring stored-energy target",
+    dailyOperationRefillUnavailable: "Refill preview: stored-energy target unavailable",
     dailyOperationRealtimeNoFuture: "Real-time price has no future calendar", dailyOperationUnknown: "Unknown",
     forecastToday: "Solar forecast · 00:05", solarRemaining: "Solar remaining", expectedConsumption: "Expected consumption",
     grid: "Grid", solar: "Solar", home: "Home", battery: "Battery",
@@ -543,6 +548,11 @@ const I18N = {
     dailyOperationSource: "Bron", dailyOperationCommanded: "Aangestuurd", dailyOperationRuntimeCommand: "Aangestuurd setpoint, niet gemeten", dailyOperationRuntimeMeasured: "Gemeten",
     dailyOperationDSTSkipped: "DST-interval overgeslagen", dailyOperationDSTRepeated: "Herhaalde lokale tijd",
     dailyOperationProvider: "Prognose van aanbieder", dailyOperationConsumptionProfile: "Verbruiksprofiel", dailyOperationLegacyDaily: "Dagelijkse schatting", dailyOperationDynamicSchedule: "Dynamische planning", dailyOperationTimeSlot: "Tijdvak", dailyOperationProfileProjection: "Profielprojectie", dailyOperationUnavailable: "Niet beschikbaar",
+    dailyOperationRefillBooked: "Aanvulproef: vervangend laden is ingepland",
+    dailyOperationRefillWaiting: "Aanvulproef: wacht op bevestigde prijzen",
+    dailyOperationRefillHold: "Aanvulproef: geen rendabel vervangend laadvenster",
+    dailyOperationRefillTarget: "Aanvulproef: vult aan tot het opgeslagen energiedoel",
+    dailyOperationRefillUnavailable: "Aanvulproef: opgeslagen energiedoel ontbreekt",
     dailyOperationRealtimeNoFuture: "Realtimeprijs heeft geen toekomstige kalender", dailyOperationUnknown: "Onbekend",
     forecastToday: "Zonneverwachting · 00:05", solarRemaining: "Resterende zonne-energie", expectedConsumption: "Verwacht verbruik",
     grid: "Net", solar: "Zon", home: "Huis", battery: "Batterij",
@@ -4339,6 +4349,21 @@ class MarstekVenusPanel extends HTMLElement {
       }
     }
     if (snapshot.realtimeNoFuture) notices.push(this._t("dailyOperationRealtimeNoFuture"));
+    const refill = snapshot.data.confirmed_refill;
+    if (refill && typeof refill === "object") {
+      const reason = refill.reason;
+      if (reason === "refill_target_unavailable") {
+        notices.push(this._t("dailyOperationRefillUnavailable"));
+      } else if (reason === "confirmed_refill") {
+        notices.push(this._t("dailyOperationRefillBooked"));
+      } else if (reason === "awaiting_prices" || refill.price_coverage_complete === false) {
+        notices.push(this._t("dailyOperationRefillWaiting"));
+      } else if (refill.refill_gap_kwh > 0 && refill.booked_charge_quarters?.length) {
+        notices.push(this._t("dailyOperationRefillTarget"));
+      } else {
+        notices.push(this._t("dailyOperationRefillHold"));
+      }
+    }
     ref.notice.textContent = notices.join(" · ");
     ref.notice.hidden = !notices.length;
     ref.viewport.setAttribute("aria-label", `${this._t("dailyOperationTitle")}. ${badgeText}`);

@@ -29,10 +29,29 @@ confirmed prices, a constrained charge window and a lower measured SOC
 after an earlier discharge. The last case passes the original target into
 the next evaluation so the plan still books the replacement.
 
-Before device trials, the controller needs to carry the target across
-restarts and replans and reconcile it with metered energy. It also needs to
-publish the resulting plan to Daily Operation and enforce its holds and
-energy quantities through the usual control path. This prototype excludes
+## Isolated Home Assistant preview
+
+Run the Core and panel smoke tests with the Home Assistant test plugin
+enabled and Node.js installed:
+
+```sh
+.venv-test/bin/python -m pytest -q -o addopts="" tests/test_confirmed_refill_home_assistant.py
+```
+
+The test creates two successive Home Assistant Core instances with one
+temporary configuration directory. It uses synthetic battery SOC and a
+cross-midnight price calendar, never a Modbus connection. The first instance
+publishes the preview through the standard Daily Operation entity contract.
+The shipped JavaScript panel renders the hold or booked charge from that
+entity's actual payload. The second instance restores the stored target
+from Home Assistant's disk storage, receives a lower SOC, and independently
+shows the outstanding booked charge. The missing-target test checks that
+the preview cannot replace an absent target with a lower measured SOC.
+
+The production controller does not yet create this preview. Before a
+physical trial it needs an opt-in execution path and must reconcile the
+stored target with metered battery flows while honoring existing availability,
+power, manual ownership and other safety limits. The preview excludes
 solar, export and weekly full-charge scheduling. The repair step can discard
 a slot with some profitable partial delivery, so it is conservative and
 does not claim to find the best feasible plan.
