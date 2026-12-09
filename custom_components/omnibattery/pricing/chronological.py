@@ -299,6 +299,10 @@ class ChronologicalEvaluationRequest:
     # ``paid_holds`` has the slot at ``now``): its start is paid, so the run's
     # first charge pays none on top of it (#958).
     hold_start_unused: bool = False
+    # Experimental refill evaluation only. SOC at the end of the priced
+    # horizon is valued against the energy that must still be restored.
+    refill_target_kwh: float | None = None
+    refill_blocked_slots: frozenset[datetime] = frozenset()
 
     def __post_init__(self) -> None:
         if self.horizon_end <= self.now:

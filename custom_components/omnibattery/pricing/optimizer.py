@@ -534,7 +534,12 @@ def optimize_charge(
     # has followed yet; the first charge pays its start and refunds the hold's:
     # a run of holds and charges pays one start, so "hold, then charge" costs
     # what "charge, then hold" does and an equal-price run charges late (#958).
-    values_on = [-end_value * levels]
+    terminal = -end_value * levels
+    if request.refill_target_kwh is not None:
+        terminal = terminal + FLOOR_PENALTY_EUR * np.maximum(
+            request.refill_target_kwh - levels, 0.0
+        )
+    values_on = [terminal]
     values_off = [values_on[0]]
     values_hold = [values_on[0]]
     values_paid = [values_on[0]]
@@ -699,7 +704,7 @@ def optimize_charge(
             rooms.append((slot, float(option[1]), float(room_levels[slot.start])))
         elif selling:
             sales.append((slot, float(option[1])))
-        elif _holds(option):
+        elif _holds(option) or slot.start in request.refill_blocked_slots:
             # A pending weekly charge's hold is its own (executed without the
             # Discharge Reserve); the reserve's are the done layer's.
             (weekly_holds if layer else holds).append(slot)
@@ -725,7 +730,10 @@ def optimize_charge(
         # What the battery delivered to the house, per quarter (output only).
         eff = layer_model[weekly].eff
         charged = option not in (None, HOLD, EXPORT) and not selling and stored > _TOL
-        holds_here = _holds(option) and not selling and not layer
+        holds_here = (
+            (_holds(option) or slot.start in request.refill_blocked_slots)
+            and not selling and not layer
+        )
         s0 = e
         for q, end, top_q, x, add in zip(run_quarters, ends, top, path, adds):
             net = max(0.0, q.house_kwh - q.solar_kwh)
@@ -1101,7 +1109,10 @@ def _slot_groups(request: ChronologicalEvaluationRequest):
             export_price=float(exports.get(s.start, 0.0) or 0.0),
             grid_charge_allowed=allowed,
             charge_kwh=power * h,
-            discharge_kwh=BIG if discharge is None else max(0.0, float(discharge)) * h,
+            discharge_kwh=(
+                0.0 if s.start in request.refill_blocked_slots
+                else BIG if discharge is None else max(0.0, float(discharge)) * h
+            ),
             ceiling_kwh=BIG if ceiling is None or not math.isfinite(float(ceiling)) else max(0.0, float(ceiling)) * h,
             hours=h,
         )
