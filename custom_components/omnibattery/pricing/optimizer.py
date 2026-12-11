@@ -155,7 +155,7 @@ def optimize_charge(
     weekly_top = cap
     if request.full_by is not None and request.full_headroom_kwh is not None:
         weekly_top = min(cap, usable + max(0.0, float(request.full_headroom_kwh)))
-    bands = _bands(request, weekly_top)
+    bands = request.refill_charge_bands or _bands(request, weekly_top)
     if weekly_top < cap - _FULL_TOL:
         # Above it the skipped batteries charge at the day's ordinary power.
         bands += ((weekly_top, max(0.0, float(request.effective_power_kw))),)

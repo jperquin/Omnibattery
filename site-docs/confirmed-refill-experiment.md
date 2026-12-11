@@ -79,3 +79,22 @@ ceiling and the confirmed prices inside the control horizon. The manual
 price ceiling, when set, still applies. The additional arbitrage margin
 continues to govern discharge permissions. Turning the option off restores
 the original persisted usable-energy target.
+
+For a directly connected Marstek, top-up learns delivered AC power in SOC
+bands from fresh charge telemetry. It excludes low manual power requests
+except in the voltage-taper range, and ignores gaps between polls. The
+time-weighted profile is saved locally, keyed to the battery. The scheduler
+uses 90% of the learned power for headroom and assumes the configured
+voltage taper in the last 2% until those readings are available. It still
+respects the configured power and price limits. The last booked slot can
+continue toward the SOC ceiling if earlier slots delivered less than
+projected.
+
+The 10 December 2026 replay used the Venus E V3's measured AC watts,
+commanded watts and SOC from 04:00–05:00 and the confirmed Zonneplan prices
+from 03:00–07:00. Starting at the observed 68% SOC, the model booked seven
+quarters from 04:00 to 05:45 instead of three. It projected 100% in those
+quarters with the learned curve. The replay uses the same charge session
+to learn and evaluate the curve, so it tests schedule sizing rather than
+repeatability on future nights. The final 98–100% band was unobserved in
+that overnight session and used the configured-taper fallback.

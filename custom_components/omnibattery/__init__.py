@@ -6482,6 +6482,7 @@ class ChargeDischargeController:
         window_hours: float | None = None,
         to_slot_end: bool = False,
         weekly_to_top: bool = False,
+        refill_to_top: bool = False,
     ) -> Optional[dict]:
         """Calculate per-battery grid-only SOC targets for a forecast deficit.
 
@@ -6563,6 +6564,8 @@ class ChargeDischargeController:
         weekly_gap_kwh = sum(weekly.values())
         if weekly_to_top:
             planned_grid_charge_kwh = max(planned_grid_charge_kwh, weekly_gap_kwh)
+        if refill_to_top:
+            planned_grid_charge_kwh = total_gap_kwh
         grid_charge_kwh = min(total_gap_kwh, max(0.0, planned_grid_charge_kwh))
 
         # When the guaranteed floor is what asked for this charge, it is also
@@ -6756,6 +6759,7 @@ class ChargeDischargeController:
         window_hours = None
         to_slot_end = False
         weekly_to_top = False
+        refill_to_top = False
         if getattr(self, "predictive_charging_mode", None) == PREDICTIVE_MODE_TIME_SLOT:
             planned_kwh = getattr(self, "_active_time_slot_quota_kwh", None)
         schedule = getattr(self, "_dynamic_pricing_schedule", None)
@@ -6771,6 +6775,7 @@ class ChargeDischargeController:
             )
             if active_slot is not None:
                 planned_kwh = schedule.slot_energy_targets_kwh.get(active_slot)
+                refill_to_top = active_slot == getattr(schedule, "refill_top_up_slot", None)
                 window_hours = max(0.0, (active_slot.end - now).total_seconds() / 3600.0)
                 to_slot_end = active_slot in getattr(schedule, "slot_charge_to_end", ())
                 if to_slot_end and ChargeDischargeController._weekly_full_charge_pending(self):
@@ -6792,6 +6797,7 @@ class ChargeDischargeController:
             window_hours=window_hours,
             to_slot_end=to_slot_end,
             weekly_to_top=weekly_to_top,
+            refill_to_top=refill_to_top,
         )
         self._predictive_deficit_target_soc = (
             deficit_targets
@@ -12887,6 +12893,12 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, opened: li
     # Restore solar T_start if not already restored by weekly charge state (date-based check)
     if controller._solar_t_start is None:
         await consumption_tracker.load_solar_t_start()
+
+    refill_control = controller._pricing_mgr.confirmed_refill
+    if refill_control is not None and len(coordinators) == 1:
+        unsubscribe = await refill_control.async_attach_charge_profile(coordinators[0])
+        if unsubscribe is not None:
+            entry.async_on_unload(unsubscribe)
 
     # Restore the canonical predictive diagnostics through the pricing flow,
     # before Daily Operation consumes them.  The dashboard is strictly a

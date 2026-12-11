@@ -6349,6 +6349,7 @@ class PricingManager:
         self._controller._dynamic_pricing_schedule = schedule
         if refill is not None:
             refill.publish(refill_plan, schedule.selected_slots)
+            schedule.refill_top_up_slot = refill.top_up_completion_slot()
         if chronological_plan is not None or decision_data.get("planner") != "optimizer":
             # An optimizer plan that charges nothing builds its calendar with no
             # plan; its projection is already stored and must survive.

@@ -79,6 +79,7 @@ class DynamicPricingSchedule:
     cheaper_to_import_kwh: float = 0.0
     energy_deadlines: list = field(default_factory=list)
     chronological_plan_reason: str | None = None
+    refill_top_up_slot: PriceSlot | None = None
 
     def __post_init__(self) -> None:
         """Fill purpose metadata for schedules created by older callers/tests."""

@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime
+from time import monotonic
 import logging
 import math
 
 from homeassistant.helpers.storage import Store
 
-from ..const import DOMAIN
+from ..const import DOMAIN, CONF_FULL_CHARGE_VOLTAGE_TAPER_ENABLED, NORMAL_BALANCE_CHARGE_POWER_W
+from ..drivers.marstek import MarstekModbusDriver
+from .refill_charge_profile import RefillChargeProfile
 from .chronological import ChronologicalDiagnostics, ChronologicalEvaluationResult, ChronologicalPlan
 from .confirmed_refill import RefillTarget, evaluate_confirmed_refill, refill_diagnostics, refill_fleet
 
@@ -25,12 +29,49 @@ class ConfirmedRefillControl:
         self._top_up = entry.data.get(CONF_REFILL_TOP_UP) is True
         self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.confirmed_refill_control")
         self._lock = asyncio.Lock()
+        self._profile_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.refill_charge_profile")
+        self._profile = None
+        self._taper_w = 0
+        self._last_save = -math.inf
         self._target: RefillTarget | None = None
         self._battery_id: str | None = None
         self._autoloaded = False
         self._release: tuple[tuple[datetime, datetime, float], ...] = ()
         self.diagnostics: dict = {"reason": "awaiting_prices"}
         self.projection = None
+
+    async def async_attach_charge_profile(self, battery):
+        """Observe fresh Marstek telemetry without changing its setpoints."""
+        if not self._top_up or not isinstance(battery.driver, MarstekModbusDriver):
+            return None
+        key = str(getattr(battery.driver, "serial", None) or battery.device_key)
+        saved = await self._profile_store.async_load() or {}
+        profile = RefillChargeProfile(saved.get("bands") if saved.get("battery") == key else None)
+        self._profile = profile
+
+        def observe():
+            now = monotonic()
+            data = battery.data or {}
+            self._taper_w = (
+                NORMAL_BALANCE_CHARGE_POWER_W
+                if getattr(battery, CONF_FULL_CHARGE_VOLTAGE_TAPER_ENABLED, False)
+                else 0
+            )
+            ac_power = data.get("ac_power")
+            delivered = -ac_power if isinstance(ac_power, (int, float)) else None
+            if profile.observe(
+                now, data.get("battery_soc"),
+                delivered if battery.last_update_success else None,
+                data.get("set_charge_power") if data.get("force_mode") == 1 else None,
+                battery.max_charge_power, self._taper_w,
+            ) and now - self._last_save >= 60:
+                self._last_save = now
+                self._profile_store.async_delay_save(
+                    lambda: {"battery": key, "bands": dict(profile.totals)}, 1
+                )
+
+        observe()
+        return battery.async_add_listener(observe)
 
     def invalidate(self, reason: str) -> None:
         self._release = ()
@@ -72,6 +113,10 @@ class ConfirmedRefillControl:
                     request.usable_initial_kwh + request.headroom_kwh, capacity - floor
                 )
                 target = RefillTarget(usable_ceiling, capacity, floor)
+                if self._profile is not None:
+                    request = replace(request, refill_charge_bands=self._profile.bands(
+                        capacity, floor, request.effective_power_kw * 1000, self._taper_w,
+                    ))
             try:
                 refill = await self._hass.async_add_executor_job(_evaluate, request, target)
             except ValueError:
@@ -87,6 +132,11 @@ class ConfirmedRefillControl:
                 self.diagnostics["target_soc_pct"] = round(
                     100 * (target.floor_kwh + target.target_kwh) / target.capacity_kwh, 1
                 )
+            if request.refill_charge_bands:
+                self.diagnostics["charge_profile"] = [
+                    {"from_soc_pct": round(100 * (edge + floor) / capacity, 1), "power_w": round(power * 1000)}
+                    for edge, power in request.refill_charge_bands
+                ]
             plan.confirmed_refill_projection = (request, refill, target)
             return ChronologicalEvaluationResult(
                 plan=plan,
@@ -134,6 +184,16 @@ class ConfirmedRefillControl:
             for interval in refill.plan.intervals
             if interval.end in matches and interval.end in trajectory
         )
+
+    def top_up_completion_slot(self):
+        """Keep the last booked top-up quarter available to reach the ceiling."""
+        if not self._top_up or self.projection is None:
+            return None
+        _request, refill, target = self.projection
+        plan = refill.plan
+        if plan.allocations and plan.trajectory and plan.trajectory[-1][1] >= target.target_kwh - 1e-6:
+            return max((allocation.slot for allocation in plan.allocations), key=lambda slot: slot.start)
+        return None
 
     def permits_discharge(self, now: datetime, stored_kwh: float) -> bool:
         """Expire each permission at the end of its slot or projected SOC budget."""

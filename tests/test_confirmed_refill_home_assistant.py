@@ -287,6 +287,8 @@ async def test_optional_top_up_uses_cheapest_confirmed_quarters(tmp_path, isolat
         assert all(item.slot.price == 0.29 for item in plan.allocations)
         assert not plan.house_delivery
         assert plan.trajectory[-1][1] == pytest.approx(5.12 * 0.88, abs=0.02)
+        adapter.publish(plan, [allocation.slot for allocation in plan.allocations])
+        assert adapter.top_up_completion_slot() == plan.allocations[-1].slot
         assert adapter.diagnostics["target_soc_pct"] == 100
         assert adapter.diagnostics["refill_gap_kwh"] == pytest.approx(0.512)
 

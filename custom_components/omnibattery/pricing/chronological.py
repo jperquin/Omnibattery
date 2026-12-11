@@ -302,6 +302,7 @@ class ChronologicalEvaluationRequest:
     # Experimental refill evaluation only. SOC at the end of the priced
     # horizon is valued against the energy that must still be restored.
     refill_target_kwh: float | None = None
+    refill_charge_bands: tuple[tuple[float, float], ...] = ()
     refill_blocked_slots: frozenset[datetime] = frozenset()
 
     def __post_init__(self) -> None:
