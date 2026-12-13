@@ -98,3 +98,10 @@ quarters with the learned curve. The replay uses the same charge session
 to learn and evaluate the curve, so it tests schedule sizing rather than
 repeatability on future nights. The final 98–100% band was unobserved in
 that overnight session and used the configured-taper fallback.
+
+With the optional top-up enabled, below 12% SOC a single automatically
+controlled battery can charge immediately up to 15% (or its configured
+charge ceiling, if lower). This small reserve recovery bypasses price
+selection while keeping the existing meter, demand and charge protections.
+Dynamic Pricing replans once the reserve is recovered. A network connection
+and usable grid telemetry are still required.

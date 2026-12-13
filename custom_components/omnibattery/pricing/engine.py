@@ -8311,8 +8311,51 @@ class PricingManager:
         interval = timedelta(minutes=15 if now.hour == 0 else 30)
         return now - last >= interval
 
+    async def _handle_refill_reserve(self) -> bool:
+        """Recover the backup reserve through the ordinary guarded grid charger."""
+        refill = self.confirmed_refill
+        if refill is None:
+            return False
+        controller = self._controller
+        batteries = self._planning_coordinators()
+        battery = batteries[0] if len(batteries) == 1 and len(controller.coordinators) == 1 else None
+        target = None
+        was_active = getattr(controller, "_refill_reserve_targets", None) is not None
+        if (
+            battery is not None and battery.is_available
+            and not controller.predictive_charging_overridden
+            and not controller._is_manual_slot_owned(battery)
+            and not controller._is_backup_function_active(battery)
+        ):
+            soc = battery.data.get("battery_soc")
+            if isinstance(soc, (int, float)) and math.isfinite(soc):
+                target = refill.reserve_target(soc, controller._charge_ceiling_soc(battery))
+        if target is None:
+            if was_active:
+                controller._refill_reserve_targets = None
+                controller.grid_charging_active = False
+                controller._grid_charging_initialized = False
+                controller._predictive_charge_target_soc = None
+                controller.first_execution = True
+                self._reset_predictive_demand_runtime()
+                if battery is not None and battery.is_available and not controller._is_manual_slot_owned(battery):
+                    await controller._set_battery_power(battery, 0, 0)
+                if not controller.predictive_charging_overridden:
+                    await self._evaluate_dynamic_pricing(horizon=DynamicPricingEvaluationHorizon.REMAINING)
+            return False
+        if not was_active:
+            if controller._current_price_slot_active:
+                await self._stop_dynamic_price_slot("backup_reserve_recovery", write_idle=False)
+            controller._grid_charging_initialized = False
+        controller._refill_reserve_targets = {battery: target}
+        controller.grid_charging_active = True
+        await controller._handle_predictive_grid_charging()
+        return True
+
     async def handle_dynamic_pricing_predictive_charging(self) -> None:
         """Handle predictive charging in dynamic pricing mode (called every 2.5s)."""
+        if await self._handle_refill_reserve():
+            return
         self._roll_state_log()
         now = self._now()
 

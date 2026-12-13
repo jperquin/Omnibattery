@@ -6769,6 +6769,9 @@ class ChargeDischargeController:
         opportunistic target is introduced only while a slot is explicitly
         marked ``negative_price`` or ``combined`` by the pricing calendar.
         """
+        reserve = getattr(self, "_refill_reserve_targets", None)
+        if reserve is not None:
+            return reserve
         purpose = getattr(self, "_active_dynamic_slot_purpose", None)
         # Call the helpers through the class so this method remains usable in
         # the lightweight controller stand-ins used by the planning tests.
@@ -7072,6 +7075,7 @@ class ChargeDischargeController:
         while retaining the registered entities and timers needed for a later
         live enable.
         """
+        self._refill_reserve_targets = None
         self._pricing_mgr.clear_curtailment_runtime(reason)
         self._pricing_mgr.clear_negative_price_runtime(reason)
         self._reset_predictive_demand_runtime()

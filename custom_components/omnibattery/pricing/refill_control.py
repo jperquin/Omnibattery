@@ -39,6 +39,13 @@ class ConfirmedRefillControl:
         self.diagnostics: dict = {"reason": "awaiting_prices"}
         self.projection = None
 
+    def reserve_target(self, soc: float, ceiling: float) -> float | None:
+        """Latch a small recovery when top-up is enabled and SOC falls below 12%."""
+        target = min(15.0, ceiling)
+        active = getattr(self, "reserve_active", False)
+        self.reserve_active = self._top_up and soc < target and (active or soc < 12.0)
+        return target if self.reserve_active else None
+
     async def async_attach_charge_profile(self, battery):
         """Observe fresh charge telemetry without changing its setpoints."""
         if not self._top_up or not battery.driver.supports_refill_charge_profile:
