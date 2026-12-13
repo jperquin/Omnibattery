@@ -320,8 +320,6 @@ class DriverTraits:
     device_owns_initial_config: bool = False
     # Addressed by IP, so its address can drift.
     ip_addressed: bool = False
-    # Has independent AC power and force setpoint readback for charge learning.
-    supports_refill_charge_profile: bool = False
     # The BMS owns the top-of-charge cutoff (coupled-pack Marstek vA/vD): software
     # must not treat a refused charge near 100 % as a fault. Marstek derives it
     # from its stored version in its own ``traits_for``.
@@ -1311,6 +1309,9 @@ class BatteryDriver(ABC):
         Target SOC overrides this.
         """
         return None
+
+    # Has independent AC power and force setpoint readback for charge learning.
+    supports_refill_charge_profile = False
 
     def ac_register_power_w(self, data: dict) -> Optional[float]:
         """The device's own AC-side reading in +charge / -discharge watts, or None.

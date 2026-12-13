@@ -41,7 +41,7 @@ class ConfirmedRefillControl:
 
     async def async_attach_charge_profile(self, battery):
         """Observe fresh charge telemetry without changing its setpoints."""
-        if not self._top_up or not battery.traits.supports_refill_charge_profile:
+        if not self._top_up or not battery.driver.supports_refill_charge_profile:
             return None
         key = str(getattr(battery.driver, "serial", None) or battery.device_key)
         saved = await self._profile_store.async_load() or {}
