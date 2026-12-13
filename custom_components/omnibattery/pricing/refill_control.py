@@ -108,6 +108,15 @@ class ConfirmedRefillControl:
             except (OSError, KeyError, TypeError, ValueError):
                 _LOGGER.warning("Confirmed refill target unavailable", exc_info=True)
                 return self.hold("refill_target_unavailable")
+            # Below the operational floor, the model starts from the actual
+            # energy so it also reserves time to charge through the missing
+            # reserve. Keep the saved target in configured-floor coordinates.
+            stored_kwh = capacity * request.fleet_soc_pct / 100
+            if stored_kwh < floor:
+                target = RefillTarget(target.target_kwh + floor - stored_kwh, capacity, stored_kwh)
+                floor = stored_kwh
+                request = replace(request, discharge_kw=0.0)
+
             if self._top_up:
                 usable_ceiling = min(
                     request.usable_initial_kwh + request.headroom_kwh, capacity - floor

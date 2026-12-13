@@ -56,7 +56,9 @@ def refill_fleet(request: ChronologicalEvaluationRequest) -> tuple[float, float]
     soc = request.fleet_soc_pct
     if capacity is None or soc is None:
         raise ValueError("The preview needs measured fleet capacity and SOC")
-    floor = capacity * soc / 100 - request.usable_initial_kwh
+    floor = request.refill_configured_floor_kwh
+    if floor is None:
+        floor = capacity * soc / 100 - request.usable_initial_kwh
     if abs(floor) <= _EPSILON:
         floor = 0.0
     return capacity, floor

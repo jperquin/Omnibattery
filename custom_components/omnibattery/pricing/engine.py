@@ -5027,6 +5027,7 @@ class PricingManager:
                         if capacity_sum > 0
                         else None
                     ),
+                    refill_configured_floor_kwh=total_capacity * weighted_min_soc / 100,
                     discharge_kw=(
                         None if discharge_limit_w is None else discharge_limit_w / 1000.0
                     ),

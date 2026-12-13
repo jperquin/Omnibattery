@@ -298,3 +298,23 @@ async def test_optional_top_up_uses_cheapest_confirmed_quarters(tmp_path, isolat
         result = await ordinary.async_evaluate(request, "test-marstek")
         assert not result.plan.allocations
         assert ordinary.diagnostics["refill_gap_kwh"] == 0
+
+
+@pytest.mark.asyncio
+async def test_top_up_recharges_below_unchanged_discharge_floor(tmp_path, isolated_core):
+    from custom_components.omnibattery.pricing.refill_control import (
+        CONF_REFILL_TOP_UP,
+        ConfirmedRefillControl,
+    )
+
+    entry = SimpleNamespace(entry_id="below_floor", data={CONF_REFILL_TOP_UP: True})
+    request = replace(_scenario(), refill_configured_floor_kwh=1.2, import_value_margin=0.10)
+    async with _core(tmp_path, START) as (hass, _preview_controller):
+        adapter = ConfirmedRefillControl(hass, entry)
+        await adapter.async_evaluate(request, "test-marstek")
+        below = replace(request, fleet_soc_pct=11, usable_initial_kwh=0, headroom_kwh=8.9)
+        result = await adapter.async_evaluate(below, "test-marstek")
+        assert result.plan.allocations
+        assert not result.plan.house_delivery
+        assert adapter.diagnostics["target_soc_pct"] == 100
+        assert adapter.diagnostics["refill_gap_kwh"] == pytest.approx(8.9)
