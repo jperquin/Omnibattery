@@ -60,6 +60,8 @@ async def test_dynamic_pricing_picks_providers_first():
         "price_integration_type",
         "export_price_integration_type",
         "solar_forecast_sensor",
+        "experimental_confirmed_refill",
+        "confirmed_refill_top_up",
     }
 
 

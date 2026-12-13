@@ -11,7 +11,6 @@ import math
 from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN, CONF_FULL_CHARGE_VOLTAGE_TAPER_ENABLED, NORMAL_BALANCE_CHARGE_POWER_W
-from ..drivers.marstek import MarstekModbusDriver
 from .refill_charge_profile import RefillChargeProfile
 from .chronological import ChronologicalDiagnostics, ChronologicalEvaluationResult, ChronologicalPlan
 from .confirmed_refill import RefillTarget, evaluate_confirmed_refill, refill_diagnostics, refill_fleet
@@ -41,8 +40,8 @@ class ConfirmedRefillControl:
         self.projection = None
 
     async def async_attach_charge_profile(self, battery):
-        """Observe fresh Marstek telemetry without changing its setpoints."""
-        if not self._top_up or not isinstance(battery.driver, MarstekModbusDriver):
+        """Observe fresh charge telemetry without changing its setpoints."""
+        if not self._top_up or not battery.traits.supports_refill_charge_profile:
             return None
         key = str(getattr(battery.driver, "serial", None) or battery.device_key)
         saved = await self._profile_store.async_load() or {}
@@ -57,12 +56,12 @@ class ConfirmedRefillControl:
                 if getattr(battery, CONF_FULL_CHARGE_VOLTAGE_TAPER_ENABLED, False)
                 else 0
             )
-            ac_power = data.get("ac_power")
-            delivered = -ac_power if isinstance(ac_power, (int, float)) else None
+            delivered = battery.driver.ac_register_power_w(data)
+            requested = battery.driver.net_power_from_data(data)
             if profile.observe(
                 now, data.get("battery_soc"),
                 delivered if battery.last_update_success else None,
-                data.get("set_charge_power") if data.get("force_mode") == 1 else None,
+                requested,
                 battery.max_charge_power, self._taper_w,
             ) and now - self._last_save >= 60:
                 self._last_save = now

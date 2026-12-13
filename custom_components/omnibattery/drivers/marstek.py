@@ -372,7 +372,7 @@ class MarstekModbusDriver(BatteryDriver):
 
     BRAND = "marstek"
     SETUP = MARSTEK_SETUP
-    TRAITS = DriverTraits(ip_addressed=True)
+    TRAITS = DriverTraits(ip_addressed=True, supports_refill_charge_profile=True)
     LABEL = "Marstek Venus"
     MANUFACTURER = "Marstek"
     DEFAULT_MODEL = "Venus"

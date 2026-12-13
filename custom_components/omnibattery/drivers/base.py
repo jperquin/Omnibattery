@@ -320,6 +320,8 @@ class DriverTraits:
     device_owns_initial_config: bool = False
     # Addressed by IP, so its address can drift.
     ip_addressed: bool = False
+    # Has independent AC power and force setpoint readback for charge learning.
+    supports_refill_charge_profile: bool = False
     # The BMS owns the top-of-charge cutoff (coupled-pack Marstek vA/vD): software
     # must not treat a refused charge near 100 % as a fault. Marstek derives it
     # from its stored version in its own ``traits_for``.
